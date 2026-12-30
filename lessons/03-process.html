@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3. 프로그램을 하나씩 죽여 보기 · 장애 주입 교안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<div class="shell">
+<nav class="side" aria-label="목차"><a class="home" href="../index.html">장애 주입 교안</a><ol><li><a href="../lessons/01-network.html">1. 네트워크</a></li><li><a href="../lessons/02-session.html">2. 연결 하나만</a></li><li><a href="../lessons/03-process.html" aria-current=page>3. 프로세스</a><ol><li><a href="#master">관리 서버가 죽어도 복제는 멈추지 않아야 한다</a></li><li><a href="#agent">에이전트를 죽이면 Windows가 되살린다</a></li><li><a href="#engine">복제 엔진을 죽이면 관리 서버가 복구를 지시한다</a></li><li><a href="#bis">초기복제 프로세스를 어느 쪽에서 죽여도 전체를 다시 보낸다</a></li><li><a href="#ja">저널 수집기가 끝나면 엔진도 스스로 멈춰야 한다</a></li><li><a href="#masterdown">관리 서버를 5분씩 두 가지 방법으로 사라지게 한다</a></li><li><a href="#realmaster">실제 관리 서버가 혼자 힘으로 되살리는지 본다</a></li></ol></li><li><a href="../lessons/04-storage.html">4. 저장소와 시스템</a></li><li><a href="../lessons/05-power.html">5. 필터와 전원</a></li><li><a href="../lessons/06-command.html">6. 복구 중 명령</a></li></ol></nav>
+<main>
+<h1>프로그램을 하나씩 죽여 보기</h1>
+<p class="lead">구성 요소를 하나씩 강제 종료한다. 누가 되살리는지가 부품마다 다르다. 에이전트는 Windows가, 엔진은 관리 서버가, 관리 서버는 감독 프로그램이 되살린다.</p>
+<p>이 단원의 스크립트는 17개다. 그림 아래의 단계를 눌러 가며 본다.</p>
+<ul class="key"><li style="--c:var(--ok)"><i></i>정상</li><li style="--c:var(--bad)"><i></i>장애</li><li style="--c:var(--warn)"><i></i>느림, 대기, 주의</li><li style="--c:var(--fix)"><i></i>복구 중</li></ul>
+<div class="quiz"><h3>먼저 예측해 보기</h3><p>관리 서버를 5분 동안 껐다. 그동안 원본에 쓴 파일은?</p><div class="opts"><button data-ok>대상에 바로 반영된다</button><button>관리 서버가 돌아온 뒤 반영된다</button><button>사라진다</button></div><p class="ans" hidden aria-live="polite">바로 반영된다. 관리 서버는 지시만 하고 데이터는 원본에서 대상으로 직접 간다. 그래서 꺼진 동안에 표지를 써서 확인한다.</p></div>
+<article class="case" id="master">
+<div class="ids"><span><span class="id">IT-AG-15</span> 월, 목</span><span><span class="id">IT-AG-20</span> 월, 목</span></div>
+<h2>관리 서버가 죽어도 복제는 멈추지 않아야 한다</h2>
+<div class="vars" role="group" aria-label="스크립트 고르기"><button aria-pressed="true"><span class="mono">IT-AG-15</span><br>초기복제 중</button><button aria-pressed="false"><span class="mono">IT-AG-20</span><br>실시간 중</button></div><div class="play"></div>
+<script type="application/json">[{"id": "IT-AG-15", "base": "init", "steps": [["ready", "시작 전", "초기복제가 디스크를 통째로 옮기는 중이다. 그동안 바뀐 내용은 실시간 연결로 따로 간다.", {}], ["fault", "주입", "관리 서버 프로세스를 강제 종료한다. 두 제어 연결도 함께 사라진다.", {"M": "dead|강제 종료", "cS": "cut|끊김", "cT": "cut|끊김"}], ["hold", "직후", "지시하는 쪽이 없어도 원본과 대상은 하던 일을 계속한다.", {"M": "dead|없음", "cS": "cut|끊김", "cT": "cut|끊김"}], ["heal", "재기동", "감독 프로그램이 관리 서버를 다시 띄운다. 두 에이전트에 접속해 돌고 있는 복제가 있는지 묻는다.", {"M": "new|새 프로세스", "cS": "new|재접속", "cT": "new|재접속"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}, {"id": "IT-AG-20", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "주입", "관리 서버 프로세스를 강제 종료한다. 두 제어 연결도 함께 사라진다.", {"M": "dead|강제 종료", "cS": "cut|끊김", "cT": "cut|끊김"}], ["hold", "직후", "지시하는 쪽이 없어도 원본과 대상은 하던 일을 계속한다.", {"M": "dead|없음", "cS": "cut|끊김", "cT": "cut|끊김"}], ["heal", "재기동", "감독 프로그램이 관리 서버를 다시 띄운다. 두 에이전트에 접속해 돌고 있는 복제가 있는지 묻는다.", {"M": "new|새 프로세스", "cS": "new|재접속", "cT": "new|재접속"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>시험용 관리 서버 프로세스를 강제 종료한다. 실제 환경에서 서비스 관리 도구가 하는 재기동은 시험 실행기가 대신 맡는다.</p></div>
+<div><h3>왜 필요한가</h3><p>관리 서버는 지시만 하고 데이터는 지나가지 않는다. 그 구조가 실제로 지켜지는지 본다.</p></div>
+<div><h3>통과 기준</h3><ul><li>새 프로세스가 두 에이전트에 다시 붙는다</li><li>실시간 시험은 재접속 때 기존 복제 묶음이 그대로 보고된다</li><li>볼륨별 파일 비교가 모두 같다</li></ul></div>
+<div><h3>되돌리기</h3><p>감독 역할을 하는 실행기가 다시 띄운다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code># 종료 직전에 PID 와 실행 파일을 다시 맞춰 본다
+$p = Get-CimInstance Win32_Process -Filter &quot;ProcessId=$procId&quot;
+if (-not $p -or $p.ExecutablePath -ne $exe) { throw &#x27;대상이 바뀜&#x27; }
+Stop-Process -Id $procId -Force</code></pre></details>
+</article>
+<article class="case" id="agent">
+<div class="ids"><span><span class="id">IT-AG-16</span> 화, 금</span><span><span class="id">IT-AG-17</span> 수, 일</span><span><span class="id">IT-AG-21</span> 수, 일</span><span><span class="id">IT-AG-22</span> 월, 목</span></div>
+<h2>에이전트를 죽이면 Windows가 되살린다</h2>
+<div class="vars" role="group" aria-label="스크립트 고르기"><button aria-pressed="true"><span class="mono">IT-AG-16</span><br>초기복제, 원본</button><button aria-pressed="false"><span class="mono">IT-AG-17</span><br>초기복제, 대상</button><button aria-pressed="false"><span class="mono">IT-AG-21</span><br>실시간, 원본</button><button aria-pressed="false"><span class="mono">IT-AG-22</span><br>실시간, 대상</button></div><div class="play"></div>
+<script type="application/json">[{"id": "IT-AG-16", "base": "init", "steps": [["ready", "시작 전", "초기복제가 디스크를 통째로 옮기는 중이다. 그동안 바뀐 내용은 실시간 연결로 따로 간다.", {}], ["fault", "주입", "원본 에이전트 프로세스를 강제 종료한다.", {"SA": "dead|강제 종료", "cS": "cut|끊김"}], ["hold", "수 초 뒤", "Windows 서비스 관리자가 에이전트를 다시 띄운다. 새 에이전트는 어떤 복제를 맡고 있었는지 모른다.", {"SA": "new|새 프로세스", "cS": "new|재접속", "M": "warn|묶음 정보 없음"}], ["heal", "지시", "관리 서버가 이를 알아채고 중지, 준비, 시작을 차례로 지시한다.", {"SA": "new|지시 수행", "M": "new|복구 지시", "SE": "new|새로 시작", "TE": "new|새로 시작"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}, {"id": "IT-AG-17", "base": "init", "steps": [["ready", "시작 전", "초기복제가 디스크를 통째로 옮기는 중이다. 그동안 바뀐 내용은 실시간 연결로 따로 간다.", {}], ["fault", "주입", "대상 에이전트 프로세스를 강제 종료한다.", {"TA": "dead|강제 종료", "cT": "cut|끊김"}], ["hold", "수 초 뒤", "Windows 서비스 관리자가 에이전트를 다시 띄운다. 새 에이전트는 어떤 복제를 맡고 있었는지 모른다.", {"TA": "new|새 프로세스", "cT": "new|재접속", "M": "warn|묶음 정보 없음"}], ["heal", "지시", "관리 서버가 이를 알아채고 중지, 준비, 시작을 차례로 지시한다.", {"TA": "new|지시 수행", "M": "new|복구 지시", "SE": "new|새로 시작", "TE": "new|새로 시작"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}, {"id": "IT-AG-21", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "주입", "원본 에이전트 프로세스를 강제 종료한다.", {"SA": "dead|강제 종료", "cS": "cut|끊김"}], ["hold", "수 초 뒤", "Windows 서비스 관리자가 에이전트를 다시 띄운다. 새 에이전트는 어떤 복제를 맡고 있었는지 모른다.", {"SA": "new|새 프로세스", "cS": "new|재접속", "M": "warn|묶음 정보 없음"}], ["heal", "지시", "관리 서버가 이를 알아채고 중지, 준비, 시작을 차례로 지시한다.", {"SA": "new|지시 수행", "M": "new|복구 지시", "SE": "new|새로 시작", "TE": "new|새로 시작"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}, {"id": "IT-AG-22", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "주입", "대상 에이전트 프로세스를 강제 종료한다.", {"TA": "dead|강제 종료", "cT": "cut|끊김"}], ["hold", "수 초 뒤", "Windows 서비스 관리자가 에이전트를 다시 띄운다. 새 에이전트는 어떤 복제를 맡고 있었는지 모른다.", {"TA": "new|새 프로세스", "cT": "new|재접속", "M": "warn|묶음 정보 없음"}], ["heal", "지시", "관리 서버가 이를 알아채고 중지, 준비, 시작을 차례로 지시한다.", {"TA": "new|지시 수행", "M": "new|복구 지시", "SE": "new|새로 시작", "TE": "new|새로 시작"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>서비스에 등록된 프로세스 번호로 대상을 찾는다. 서비스 중지 명령을 쓰지 않고 프로세스를 바로 끊는다. 정상 종료 절차를 밟지 못하게 하려는 것이다.</p></div>
+<div><h3>왜 필요한가</h3><p>되살아난 에이전트는 기억이 비어 있다. 프로세스가 다시 떴다는 것만으로 복구가 끝난 것은 아니다.</p></div>
+<div><h3>통과 기준</h3><ul><li>새 프로세스 번호가 보이고 관리 서버가 다시 접속한다</li><li>다시 접속한 뒤에 받은 상태로만 정상 복제를 판정한다</li><li>볼륨별 파일 비교가 모두 같다</li></ul></div>
+<div><h3>되돌리기</h3><p>Windows 서비스 복구 설정이 5초, 30초, 60초 간격으로 다시 띄운다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code># 종료 직전에 PID 와 실행 파일을 다시 맞춰 본다
+$p = Get-CimInstance Win32_Process -Filter &quot;ProcessId=$procId&quot;
+if (-not $p -or $p.ExecutablePath -ne $exe) { throw &#x27;대상이 바뀜&#x27; }
+Stop-Process -Id $procId -Force</code></pre></details>
+</article>
+<article class="case" id="engine">
+<div class="ids"><span><span class="id">IT-AG-18</span> 수, 일</span><span><span class="id">IT-AG-19</span> 월, 목</span><span><span class="id">IT-AG-23</span> 화, 금</span><span><span class="id">IT-AG-24</span> 월, 목</span></div>
+<h2>복제 엔진을 죽이면 관리 서버가 복구를 지시한다</h2>
+<div class="vars" role="group" aria-label="스크립트 고르기"><button aria-pressed="true"><span class="mono">IT-AG-18</span><br>초기복제, 원본</button><button aria-pressed="false"><span class="mono">IT-AG-19</span><br>초기복제, 대상</button><button aria-pressed="false"><span class="mono">IT-AG-23</span><br>실시간, 원본</button><button aria-pressed="false"><span class="mono">IT-AG-24</span><br>실시간, 대상</button></div><div class="play"></div>
+<script type="application/json">[{"id": "IT-AG-18", "base": "init", "steps": [["ready", "시작 전", "초기복제가 디스크를 통째로 옮기는 중이다. 그동안 바뀐 내용은 실시간 연결로 따로 간다.", {}], ["fault", "주입", "원본 복제 엔진을 강제 종료한다. 실시간 연결도 끊긴다.", {"SE": "dead|강제 종료", "rt": "cut|끊김"}], ["hold", "직후", "에이전트는 엔진을 마음대로 되살리지 않는다. 중지됐다고 보고만 한다.", {"SE": "dead|없음", "rt": "cut|끊김", "SA": "warn|중지 보고", "M": "warn|중지 감지"}], ["heal", "지시", "관리 서버가 중지, 준비, 시작을 지시해 새 엔진이 뜬다.", {"SE": "new|새로 시작", "TE": "new|새로 시작", "rt": "new|새 연결", "M": "new|복구 지시"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}, {"id": "IT-AG-19", "base": "init", "steps": [["ready", "시작 전", "초기복제가 디스크를 통째로 옮기는 중이다. 그동안 바뀐 내용은 실시간 연결로 따로 간다.", {}], ["fault", "주입", "대상 복제 엔진을 강제 종료한다. 실시간 연결도 끊긴다.", {"TE": "dead|강제 종료", "rt": "cut|끊김"}], ["hold", "직후", "에이전트는 엔진을 마음대로 되살리지 않는다. 중지됐다고 보고만 한다.", {"TE": "dead|없음", "rt": "cut|끊김", "TA": "warn|중지 보고", "M": "warn|중지 감지"}], ["heal", "지시", "관리 서버가 중지, 준비, 시작을 지시해 새 엔진이 뜬다.", {"SE": "new|새로 시작", "TE": "new|새로 시작", "rt": "new|새 연결", "M": "new|복구 지시"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}, {"id": "IT-AG-23", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "주입", "원본 복제 엔진을 강제 종료한다. 실시간 연결도 끊긴다.", {"SE": "dead|강제 종료", "rt": "cut|끊김"}], ["hold", "직후", "에이전트는 엔진을 마음대로 되살리지 않는다. 중지됐다고 보고만 한다.", {"SE": "dead|없음", "rt": "cut|끊김", "SA": "warn|중지 보고", "M": "warn|중지 감지"}], ["heal", "지시", "관리 서버가 중지, 준비, 시작을 지시해 새 엔진이 뜬다.", {"SE": "new|새로 시작", "TE": "new|새로 시작", "rt": "new|새 연결", "M": "new|복구 지시"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}, {"id": "IT-AG-24", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "주입", "대상 복제 엔진을 강제 종료한다. 실시간 연결도 끊긴다.", {"TE": "dead|강제 종료", "rt": "cut|끊김"}], ["hold", "직후", "에이전트는 엔진을 마음대로 되살리지 않는다. 중지됐다고 보고만 한다.", {"TE": "dead|없음", "rt": "cut|끊김", "TA": "warn|중지 보고", "M": "warn|중지 감지"}], ["heal", "지시", "관리 서버가 중지, 준비, 시작을 지시해 새 엔진이 뜬다.", {"SE": "new|새로 시작", "TE": "new|새로 시작", "rt": "new|새 연결", "M": "new|복구 지시"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>엔진은 복제 묶음마다 하나씩 뜬다. 명령줄에 적힌 설정 파일 이름으로 이 묶음의 엔진을 정확히 하나 찾아 끊는다.</p></div>
+<div><h3>왜 필요한가</h3><p>가장 직접적인 장애다. 엔진이 없는데도 "정상 복제"라고 보고하는 상황이 최악이다.</p></div>
+<div><h3>통과 기준</h3><ul><li>새 엔진 번호가 보인다</li><li>실시간 시험은 장애 구간의 쓰기가 빠짐없이 온다</li><li>크래시 덤프가 하나라도 생기면 실패로 바꾼다</li></ul></div>
+<div><h3>되돌리기</h3><p>관리 서버의 복구 절차가 새 엔진을 띄운다. 시험 코드가 직접 띄우면 안 된다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code># 종료 직전에 PID 와 실행 파일을 다시 맞춰 본다
+$p = Get-CimInstance Win32_Process -Filter &quot;ProcessId=$procId&quot;
+if (-not $p -or $p.ExecutablePath -ne $exe) { throw &#x27;대상이 바뀜&#x27; }
+Stop-Process -Id $procId -Force</code></pre></details>
+</article>
+<article class="case" id="bis">
+<div class="ids"><span><span class="id">L2-P-BIS-KILL</span> 월, 목</span><span><span class="id">L2-P-BIS-KILL-TGT</span> 화, 금</span></div>
+<h2>초기복제 프로세스를 어느 쪽에서 죽여도 전체를 다시 보낸다</h2>
+<div class="vars" role="group" aria-label="스크립트 고르기"><button aria-pressed="true"><span class="mono">L2-P-BIS-KILL</span><br>원본 송신</button><button aria-pressed="false"><span class="mono">L2-P-BIS-KILL-TGT</span><br>대상 수신</button></div><div class="play"></div>
+<script type="application/json">[{"id": "L2-P-BIS-KILL", "base": "init", "steps": [["ready", "시작 전", "초기복제가 디스크를 통째로 옮기는 중이다. 그동안 바뀐 내용은 실시간 연결로 따로 간다.", {}], ["fault", "주입", "초기복제 원본 송신 프로세스를 강제 종료한다.", {"SB": "dead|강제 종료", "is": "cut|끊김"}], ["hold", "직후", "상대는 받을 것이 더 있는데 연결이 끊긴다. 묶음 전체를 실패로 보고해야 한다.", {"SB": "dead|없음", "is": "cut|실패", "TB": "warn|실패", "M": "warn|실패 감지"}], ["heal", "지시", "초기복제를 처음부터 다시 한다. 이미 끝난 부분도 다시 보낸다.", {"SB": "new|처음부터", "TB": "new|처음부터", "is": "new|전체 재전송", "M": "new|복구 지시"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}, {"id": "L2-P-BIS-KILL-TGT", "base": "init", "steps": [["ready", "시작 전", "초기복제가 디스크를 통째로 옮기는 중이다. 그동안 바뀐 내용은 실시간 연결로 따로 간다.", {}], ["fault", "주입", "초기복제 대상 수신 프로세스를 강제 종료한다.", {"TB": "dead|강제 종료", "is": "cut|끊김"}], ["hold", "직후", "상대는 받을 것이 더 있는데 연결이 끊긴다. 묶음 전체를 실패로 보고해야 한다.", {"TB": "dead|없음", "is": "cut|실패", "SB": "warn|실패", "M": "warn|실패 감지"}], ["heal", "지시", "초기복제를 처음부터 다시 한다. 이미 끝난 부분도 다시 보낸다.", {"SB": "new|처음부터", "TB": "new|처음부터", "is": "new|전체 재전송", "M": "new|복구 지시"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>2단원에서는 초기복제 연결만 끊었다. 여기서는 프로세스 자체를 없앤다. 연결을 다시 맺어 줄 주체까지 사라지는 점이 다르다.</p></div>
+<div><h3>왜 필요한가</h3><p>연결 단절과 프로세스 종료는 상대편에 비슷하게 보이지만, 남아 있는 상태가 달라 정리 코드도 다르다.</p></div>
+<div><h3>통과 기준</h3><ul><li>자동 복구가 전체 재전송을 한다</li><li>정상 복제가 된다</li><li>볼륨별 파일 비교가 모두 같다</li></ul></div>
+<div><h3>되돌리기</h3><p>복구 절차가 새 프로세스를 띄운다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code># 종료 직전에 PID 와 실행 파일을 다시 맞춰 본다
+$p = Get-CimInstance Win32_Process -Filter &quot;ProcessId=$procId&quot;
+if (-not $p -or $p.ExecutablePath -ne $exe) { throw &#x27;대상이 바뀜&#x27; }
+Stop-Process -Id $procId -Force</code></pre></details>
+</article>
+<article class="case" id="ja">
+<div class="ids"><span><span class="id">L2-P-JA-TERM</span> 수, 일</span><span><span class="id">L2-P-JA-KILL-2G</span> 수, 일</span></div>
+<h2>저널 수집기가 끝나면 엔진도 스스로 멈춰야 한다</h2>
+<div class="vars" role="group" aria-label="스크립트 고르기"><button aria-pressed="true"><span class="mono">L2-P-JA-TERM</span><br>정상 종료 요청</button><button aria-pressed="false"><span class="mono">L2-P-JA-KILL-2G</span><br>강제 종료, 묶음 2개</button></div><div class="play"></div>
+<script type="application/json">[{"id": "L2-P-JA-TERM", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "주입", "저널 수집기에 종료 옵션을 주어 스스로 끝나게 한다. 연결도 예의 바르게 닫힌다.", {"SJ": "dead|스스로 종료"}], ["hold", "60초 관찰", "변경 기록이 더 오지 않는다. 엔진이 이를 알고 스스로 끝나는지 본다.", {"SJ": "dead|없음", "SE": "dead|스스로 멈춤", "rt": "cut|끊김"}], ["hold", "그동안", "원본에는 쓰기가 계속된다. 기록되지 못한 변경이다.", {"SJ": "dead|없음", "SE": "dead|없음", "rt": "cut|끊김", "SD": "warn|기록 안 된 변경"}], ["heal", "지시", "관리 서버가 복구를 지시한다. 중단 중에 쓴 내용까지 대상에 가야 한다.", {"SJ": "new|새로 시작", "SE": "new|새로 시작", "rt": "new|새 연결", "M": "new|복구 지시"}], ["check", "표지", "중단 중에 쓴 표지와 새 표지를 확인한다.", {"TD": "ok|표지 도착"}]]}, {"id": "L2-P-JA-KILL-2G", "base": "mir", "steps": [["ready", "시작 전", "복제 묶음을 두 개 만든다. 엔진은 둘이지만 저널 수집기는 서버에 하나뿐이다.", {"SE": "ok|엔진 2개", "TE": "ok|엔진 2개"}], ["fault", "주입", "함께 쓰는 저널 수집기를 강제 종료한다.", {"SJ": "dead|강제 종료", "SE": "ok|엔진 2개"}], ["hold", "60초 관찰", "두 엔진이 모두 끝나야 한다. 하나만 끝나면 나머지는 빠진 데이터로 계속 돈다.", {"SJ": "dead|없음", "SE": "dead|둘 다 멈춤", "rt": "cut|끊김"}], ["heal", "차례로 복구", "묶음을 하나씩 복구한다. 둘째를 살리는 동안 먼저 살아난 첫째가 다시 끊기지 않는지 본다.", {"SJ": "new|새로 시작", "SE": "new|1번, 2번 차례로", "rt": "new|새 연결", "M": "new|복구 지시"}], ["check", "표지", "두 묶음 모두에서 표지를 확인한다.", {"TD": "ok|두 묶음 모두"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>하나는 정상 종료, 하나는 강제 종료다. 정상 종료는 연결 끝을 알리고 끝나고, 강제 종료는 알림 없이 사라진다. 받는 쪽에서는 서로 다른 신호로 보인다.</p></div>
+<div><h3>왜 필요한가</h3><p>변경 기록이 끊긴 채 복제를 계속하면 조용히 데이터가 빠진다. 멈추는 편이 안전하다. 이렇게 문제가 생기면 안전한 쪽으로 멈추는 것을 fail-closed라고 한다.</p></div>
+<div><h3>통과 기준</h3><ul><li>관리 서버가 알아챌 수 있게 중지가 보고된다</li><li>중단 중에 쓴 표지가 복구 뒤 대상에 있다</li><li>묶음 두 개 시험은 양쪽 모두 돌아온다</li></ul></div>
+<div><h3>되돌리기</h3><p>복구 절차가 저널 수집기와 엔진을 다시 띄운다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code># 정상 종료: 종료 옵션으로 요청하고 끝나기를 기다린다
+Start-Process $journalExe -ArgumentList &#x27;-t&#x27; -PassThru
+# 강제 종료
+Get-Process $journal | Stop-Process -Force</code></pre></details>
+</article>
+<article class="case" id="masterdown">
+<div class="ids"><span><span class="id">L2-P-MASTER-DOWN</span> 수, 일</span></div>
+<h2>관리 서버를 5분씩 두 가지 방법으로 사라지게 한다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "L2-P-MASTER-DOWN", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "1차, 5분", "서비스를 정상 중지한다. 에이전트는 연결이 닫혔다는 신호를 바로 받는다.", {"M": "dead|서비스 중지", "cS": "cut|닫힘", "cT": "cut|닫힘"}], ["heal", "다시 시작", "서비스를 켠다. 180초 안에 두 에이전트에 다시 붙어야 한다.", {"M": "new|다시 시작", "cS": "new|재접속", "cT": "new|재접속"}], ["fault", "2차, 5분", "이번에는 패킷만 버린다. 프로세스는 살아 있고, 에이전트는 아무 신호도 받지 못한다.", {"M": "pause|응답 없음", "cS": "block|신호 없이 버림", "cT": "block|신호 없이 버림"}], ["hold", "그동안", "에이전트가 생존 확인으로 끊김을 알아채야 한다. 데이터는 계속 반영된다.", {"M": "pause|응답 없음", "cS": "block|끊김 감지", "cT": "block|끊김 감지", "TD": "ok|표지 도착"}], ["heal", "차단 해제", "다시 붙는다. 엔진은 처음부터 끝까지 같은 프로세스여야 한다.", {"cS": "new|재접속", "cT": "new|재접속", "SE": "ok|그대로", "TE": "ok|그대로"}], ["check", "이후", "재동기화가 시작되지 않았는지, 새 쓰기가 반영되는지 본다.", {"TD": "ok|표지 도착"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>실제 관리 서버로 한다. 첫째는 서비스를 멈추고, 둘째는 Linux 방화벽으로 두 에이전트와 오가는 패킷을 조용히 버린다.</p></div>
+<div><h3>왜 필요한가</h3><p>"닫혔다"는 알림이 오는 단절과 아무 말 없이 사라지는 단절은 전혀 다르다. 둘째는 스스로 확인하지 않으면 영원히 모를 수 있다.</p></div>
+<div><h3>통과 기준</h3><ul><li>관리 서버가 없는 동안에도 표지가 반영된다</li><li>돌아온 뒤 180초 안에 다시 붙는다</li><li>불필요한 복구가 없고 엔진 번호가 그대로다</li></ul></div>
+<div><h3>되돌리기</h3><p>서비스를 시작하고, 만들었던 방화벽 표를 통째로 지운다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code>systemctl stop $service          # 1차: 닫힘 신호가 간다
+
+nft add table inet testdown       # 2차: 신호 없이 사라진다
+nft add chain inet testdown in &#x27;{ type filter hook input priority -10; }&#x27;
+nft add rule  inet testdown in ip saddr &#x27;{ $agents }&#x27; drop
+# 나가는 방향도 똑같이 막는다. 해제는 표를 지우면 된다
+nft delete table inet testdown</code></pre></details>
+</article>
+<article class="case" id="realmaster">
+<div class="ids"><span><span class="id">IT-MST-RECOVER</span> 월, 목</span><span><span class="id">IT-MST-INIT-MDP-KILL</span> 수, 일</span></div>
+<h2>실제 관리 서버가 혼자 힘으로 되살리는지 본다</h2>
+<div class="vars" role="group" aria-label="스크립트 고르기"><button aria-pressed="true"><span class="mono">IT-MST-RECOVER</span><br>실시간 중</button><button aria-pressed="false"><span class="mono">IT-MST-INIT-MDP-KILL</span><br>초기복제 중</button></div><div class="play"></div>
+<script type="application/json">[{"id": "IT-MST-RECOVER", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "가", "대상 에이전트 서비스를 재시작한다.", {"TA": "dead|재시작", "cT": "cut|끊김"}], ["heal", "지시", "관리 서버가 다시 접속해 묶음이 사라진 것을 보고 복구한다. 15분 안에 끝나야 한다.", {"TA": "new|새 프로세스", "cT": "new|재접속", "M": "new|스스로 복구", "TE": "new|새로 시작"}], ["fault", "나", "정상으로 돌아온 뒤 대상 복제 엔진을 강제 종료한다.", {"TE": "dead|강제 종료", "rt": "cut|끊김"}], ["heal", "지시", "중지 보고를 받은 관리 서버가 복구한다. 7분 안에 끝나야 한다.", {"TE": "new|새로 시작", "rt": "new|새 연결", "M": "new|스스로 복구"}], ["check", "이후", "경우마다 새 쓰기가 반영되는지 본다.", {"TD": "ok|표지 도착"}]]}, {"id": "IT-MST-INIT-MDP-KILL", "base": "init", "steps": [["ready", "시작 전", "초기복제가 디스크를 통째로 옮기는 중이다. 그동안 바뀐 내용은 실시간 연결로 따로 간다.", {}], ["fault", "가", "초기복제가 시작된 것을 보자마자 원본 복제 엔진을 강제 종료한다.", {"SE": "dead|강제 종료", "rt": "cut|끊김"}], ["heal", "지시", "10분 안에 관리 서버가 되살리는지, 초기복제가 0부터 다시 도는지 기록한다.", {"SE": "new|새로 시작", "rt": "new|새 연결", "is": "new|어디서부터?", "M": "new|스스로 복구"}], ["fault", "나", "새 묶음을 만들어 이번에는 대상 복제 엔진을 강제 종료한다.", {"TE": "dead|강제 종료", "rt": "cut|끊김"}], ["heal", "지시", "같은 방법으로 지켜본다.", {"TE": "new|새로 시작", "rt": "new|새 연결", "is": "new|어디서부터?", "M": "new|스스로 복구"}], ["check", "이후", "경우마다 새 쓰기가 반영되는지 본다.", {"TD": "ok|표지 도착"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>앞의 시험들은 시험용 대역이 관리 서버 노릇을 하며 복구 순서를 대신 보냈다. 여기서는 실제 관리 서버를 띄우고, 시험 코드는 장애만 낸 뒤 지켜본다.</p></div>
+<div><h3>왜 필요한가</h3><p>대역으로 하는 시험은 에이전트와 엔진이 지시를 잘 따르는지만 알려 준다. 지시를 내려야 할 쪽이 제때 내리는지는 실물로 봐야 안다.</p></div>
+<div><h3>통과 기준</h3><ul><li>정해진 시간 안에 정상 복제로 돌아온다</li><li>새 쓰기가 두 볼륨에 반영된다</li></ul></div>
+<div><h3>되돌리기</h3><p>시험 코드는 복구를 돕지 않는다. 돕는 순간 시험의 의미가 없어진다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code>Restart-Service $agentService -Force            # 에이전트 재시작
+Get-Process $engine | Stop-Process -Force       # 엔진 강제 종료</code></pre></details>
+</article>
+<section><h2>확인 문제</h2><div class="qa"><p><b>에이전트가 다시 떴는데도 왜 바로 정상으로 치지 않나?</b></p><details><summary>답 보기</summary><p>새 에이전트는 어떤 복제를 맡고 있었는지 모른다. 관리 서버가 다시 접속하고 복구를 마친 뒤에 받은 상태만 믿는다.</p></details></div><div class="qa"><p><b>서비스를 멈추는 것과 패킷만 버리는 것은 에이전트에게 어떻게 다른가?</b></p><details><summary>답 보기</summary><p>멈추면 연결이 닫혔다는 신호가 온다. 버리면 아무 신호도 없어서 스스로 생존 확인을 해야 알 수 있다.</p></details></div></section>
+<div class="pager"><a href="02-session.html">이전: 네트워크는 그대로 두고 연결 하나만 끊기</a><a href="04-storage.html">다음: 디스크를 채우고, 망가뜨리고, 뽑기</a></div>
+</main></div>
+<script src="../assets/rig.js"></script>
+</body>
+</html>

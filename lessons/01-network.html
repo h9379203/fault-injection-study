@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1. 끊기, 좁히기, 늦추기: 네트워크 장애 · 장애 주입 교안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<div class="shell">
+<nav class="side" aria-label="목차"><a class="home" href="../index.html">장애 주입 교안</a><ol><li><a href="../lessons/01-network.html" aria-current=page>1. 네트워크</a><ol><li><a href="#cut">랜선을 55초 뽑았다가 다시 꽂는다</a></li><li><a href="#partition">10분 동안 떼어 놓고 변경분을 쌓는다</a></li><li><a href="#bandwidth">회선을 1Mbps로 좁히고 초기복제를 시킨다</a></li><li><a href="#netem">지연 500ms와 손실 10%를 차례로 건다</a></li><li><a href="#fallback">데이터 포트만 막아 복구를 세 번 실패시킨다</a></li></ol></li><li><a href="../lessons/02-session.html">2. 연결 하나만</a></li><li><a href="../lessons/03-process.html">3. 프로세스</a></li><li><a href="../lessons/04-storage.html">4. 저장소와 시스템</a></li><li><a href="../lessons/05-power.html">5. 필터와 전원</a></li><li><a href="../lessons/06-command.html">6. 복구 중 명령</a></li></ol></nav>
+<main>
+<h1>끊기, 좁히기, 늦추기: 네트워크 장애</h1>
+<p class="lead">네트워크 장애라고 다 끊기는 것은 아니다. 완전히 끊기는 것, 느린 것, 일부만 막히는 것은 소프트웨어에 서로 다르게 보인다. 만드는 도구도 다르다.</p>
+<p>이 단원의 스크립트는 5개다. 그림 아래의 단계를 눌러 가며 본다.</p>
+<ul class="key"><li style="--c:var(--ok)"><i></i>정상</li><li style="--c:var(--bad)"><i></i>장애</li><li style="--c:var(--warn)"><i></i>느림, 대기, 주의</li><li style="--c:var(--fix)"><i></i>복구 중</li></ul>
+<div class="quiz"><h3>먼저 예측해 보기</h3><p>원본과 대상 사이의 네트워크를 55초 끊었다가 이었다. 관리자가 해야 할 일은?</p><div class="opts"><button>복제를 다시 시작한다</button><button>초기복제부터 다시 한다</button><button data-ok>아무것도 하지 않는다</button></div><p class="ans" hidden aria-live="polite">아무것도 하지 않는 것이 맞다. 유예 60초 안에 돌아왔으므로 소프트웨어가 스스로 이어야 한다. 같은 명령으로 10분을 끊으면 판정 기준이 달라진다.</p></div>
+<article class="case" id="cut">
+<div class="ids"><span><span class="id">L2-N-CUT-SHORT</span> 월, 목</span></div>
+<h2>랜선을 55초 뽑았다가 다시 꽂는다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "L2-N-CUT-SHORT", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "0초", "대상 서버의 가상 랜카드를 스위치에서 떼어 낸다. 데이터와 제어가 한꺼번에 끊긴다.", {"rt": "cut|끊김", "cT": "cut|끊김", "T": "cut|네트워크 없음"}], ["hold", "10초", "끊긴 채로 원본에 표지 파일을 쓴다. 변경분은 원본에 쌓인다.", {"rt": "cut|끊김", "cT": "cut|끊김", "T": "cut|네트워크 없음", "SE": "warn|보낼 것이 쌓임"}], ["heal", "55초", "랜카드를 다시 붙인다. 아무도 재시작하지 않아도 스스로 이어져야 한다.", {"rt": "new|재접속", "cT": "new|재접속", "SE": "new|쌓인 것 전송"}], ["check", "이후", "끊긴 동안 쓴 표지와 새로 쓴 표지가 대상에 모두 왔는지 해시로 본다.", {"TD": "ok|표지 도착"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>가상 머신 안이 아니라 바깥(Hyper-V 호스트)에서 랜카드를 떼어 낸다. 게스트 운영체제에는 케이블이 빠진 것으로 보인다. 끊는 시간은 55초로 맞춘다. 소프트웨어가 끊김을 참아 주는 유예가 60초라서, 그 안쪽을 시험하려는 것이다.</p></div>
+<div><h3>왜 필요한가</h3><p>스위치 재시작이나 순간 단절처럼 흔한 일이다. 이 정도에 복제가 멈추면 운영에서 매번 사람이 손대야 한다.</p></div>
+<div><h3>통과 기준</h3><ul><li>중지 보고 없이 정상 복제로 돌아온다</li><li>끊긴 동안 쓴 표지가 대상에 있다</li><li>다시 붙은 뒤의 쓰기도 반영된다</li></ul></div>
+<div><h3>되돌리기</h3><p><code>finally</code>에서 랜카드를 다시 붙인다. 중간에 오류가 나도 랩이 끊긴 채 남지 않는다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code>Disconnect-VMNetworkAdapter -VMName $target
+try {
+    Start-Sleep -Seconds 10
+    # 끊긴 동안 원본에 표지 파일을 쓴다
+    Start-Sleep -Seconds 45
+} finally {
+    Connect-VMNetworkAdapter -VMName $target -SwitchName $switch
+}</code></pre></details>
+</article>
+<article class="case" id="partition">
+<div class="ids"><span><span class="id">L3-D-PARTITION</span> 월, 목</span></div>
+<h2>10분 동안 떼어 놓고 변경분을 쌓는다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "L3-D-PARTITION", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "0분", "대상 서버를 네트워크에서 떼어 낸다. 방법은 짧은 단절과 같다.", {"rt": "cut|끊김", "cT": "cut|끊김", "T": "cut|네트워크 없음"}], ["hold", "1분 뒤", "유예 60초를 넘긴다. 이제 연결 끊김으로 중지를 보고하는 것이 맞는 동작이다.", {"rt": "cut|끊김", "cT": "cut|끊김", "T": "cut|네트워크 없음", "SE": "warn|끊김 보고"}], ["hold", "5분마다", "원본 두 볼륨에 64MB 파일을 하나씩 쓴다. 떨어져 있던 시간만큼 차이가 벌어진다.", {"rt": "cut|끊김", "cT": "cut|끊김", "T": "cut|네트워크 없음", "SD": "warn|64MB씩 증가", "SE": "warn|끊김 보고"}], ["heal", "10분", "다시 연결한다. 밀린 변경분을 따라잡아 정상 복제로 돌아와야 한다.", {"rt": "new|재접속", "cT": "new|재접속", "SE": "new|따라잡기"}], ["check", "이후", "떨어져 있던 동안 쓴 파일을 전부 해시로 비교한다.", {"TD": "ok|전부 같아야 통과"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>짧은 단절과 같은 명령을 쓰고 시간만 10분으로 늘린다. 환경 변수로 1시간까지 늘릴 수 있다. 재접속한 뒤에는 1분마다 대상에 도착한 파일을 기록해서 느린 전송과 유실을 구분한다.</p></div>
+<div><h3>왜 필요한가</h3><p>55초 시험은 "참고 버티는가"를 보고, 10분 시험은 "포기한 뒤에도 제대로 돌아오는가"를 본다. 지나는 코드가 다르다.</p></div>
+<div><h3>통과 기준</h3><ul><li>재접속 뒤 30분 안에 정상 복제로 돌아온다</li><li>떨어져 있던 동안 쓴 파일의 해시가 모두 같다</li><li>새 쓰기도 반영된다</li></ul></div>
+<div><h3>되돌리기</h3><p><code>finally</code>에서 랜카드를 다시 붙인다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code>Disconnect-VMNetworkAdapter -VMName $target
+try {
+    do {
+        # 원본 D:, E: 에 64MB 무작위 파일을 쓰고 해시를 적어 둔다
+        Start-Sleep -Seconds ([math]::Min(300, $left))
+    } while ($elapsed -lt 600)
+} finally { Connect-VMNetworkAdapter -VMName $target -SwitchName $switch }</code></pre></details>
+</article>
+<article class="case" id="bandwidth">
+<div class="ids"><span><span class="id">L2-N-BANDWIDTH</span> 화, 금</span></div>
+<h2>회선을 1Mbps로 좁히고 초기복제를 시킨다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "L2-N-BANDWIDTH", "base": "init", "steps": [["ready", "환경 만들기", "384MB짜리 작은 디스크를 새로 붙이고 24MB 파일을 넣는다. 큰 디스크로는 몇 시간이 걸리기 때문이다.", {"is": "idle", "rt": "idle", "SD": "ok|384MB, 파일 24MB", "TD": "ok|빈 디스크"}], ["fault", "제한", "원본 랜카드의 최대 송신 속도를 1Mbps로 묶는다. 끊지는 않는다.", {"is": "slow|1Mbps", "rt": "slow|1Mbps", "S": "slow|송신 1Mbps"}], ["hold", "약 200초 이상", "초기복제가 느리게 진행된다. 회선이 꽉 차도 상태 연결이 끊겨 중지를 보고하면 실패다.", {"is": "slow|꽉 찬 회선", "rt": "slow|차례 대기", "S": "slow|송신 1Mbps", "TD": "fill:25|천천히 채워짐"}], ["check", "완료", "제한을 둔 채로 파일 해시를 비교하고, 실시간 쓰기도 3분 안에 오는지 본다.", {"is": "idle", "SB": "idle", "TB": "idle", "rt": "slow|1Mbps", "S": "slow|송신 1Mbps", "TD": "ok|24MB 해시 일치"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>Hyper-V가 가상 랜카드에 거는 속도 제한을 쓴다. 24MB를 1Mbps로 보내려면 적어도 201초가 걸린다. 그 절반보다 빨리 끝났다면 제한이 걸리지 않은 것이므로 통과로 치지 않는다.</p></div>
+<div><h3>왜 필요한가</h3><p>좁은 회선에서는 큰 데이터가 줄을 다 차지해 작은 생존 확인 신호가 늦어진다. 상대가 죽은 줄 알고 연결을 끊는 문제가 여기서 드러난다.</p></div>
+<div><h3>통과 기준</h3><ul><li>초기복제가 끝나 정상 복제가 된다</li><li>걸린 시간이 최소 시간의 절반 이상이다</li><li>파일 해시가 같다</li><li>도중에 끊김을 보고하지 않는다</li></ul></div>
+<div><h3>되돌리기</h3><p>속도 제한을 0(해제)으로 돌리고, 붙였던 디스크를 떼어 지운다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code># 단위는 초당 비트. 0 을 주면 해제된다
+Set-VMNetworkAdapter -VMName $source -MaximumBandwidth 1000000</code></pre></details>
+</article>
+<article class="case" id="netem">
+<div class="ids"><span><span class="id">IT-MST-NETEM</span> 수, 일</span></div>
+<h2>지연 500ms와 손실 10%를 차례로 건다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "IT-MST-NETEM", "base": "mir", "steps": [["ready", "환경 만들기", "작은 Linux 가상 머신을 다리처럼 끼우고, 대상 서버의 랜카드를 다리 건너편 스위치로 옮긴다. IP는 그대로다.", {"rt": "on|다리 경유", "cT": "on|다리 경유"}], ["fault", "1차, 2분", "양방향에 250ms씩 지연을 건다. 왕복으로는 500ms가 된다.", {"rt": "slow|왕복 500ms", "cT": "slow|왕복 500ms"}], ["fault", "2차, 2분", "지연을 풀고 양방향에서 패킷을 10%씩 버린다. 왕복으로는 약 19%가 사라진다.", {"rt": "lossy|손실 10%", "cT": "lossy|손실 10%"}], ["hold", "장애 중", "느려질 뿐 끊긴 것은 아니다. 정상 복제 상태가 유지되고, 이때 쓴 표지가 300초 안에 와야 한다.", {"rt": "lossy|손실 10%", "cT": "lossy|손실 10%", "TD": "ok|표지 도착"}], ["heal", "해제", "규칙을 지우고 랜카드를 원래 스위치로 되돌린 뒤 다리 머신을 끈다.", {}], ["check", "이후", "상태가 그대로인지, 새 쓰기가 반영되는지 본다.", {"TD": "ok|표지 도착"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>Windows에는 지연과 손실을 만드는 기본 기능이 없다. 그래서 Linux의 <code>tc netem</code>을 쓴다. 다리 머신은 두 랜카드를 하나의 브리지로 묶어 패킷을 그대로 넘기고, 그 길목에만 규칙을 건다. 큐 길이를 크게 잡아 두지 않으면 지연만 걸려다 손실까지 생긴다.</p></div>
+<div><h3>왜 필요한가</h3><p>먼 데이터센터나 품질이 나쁜 회선을 흉내 낸다. 끊김보다 어려운 점은 "죽었는지 느린지"를 구분해야 한다는 것이다.</p></div>
+<div><h3>통과 기준</h3><ul><li>장애 내내 정상 복제 상태다</li><li>관리 서버가 복구를 시작하지 않는다</li><li>장애 중에 쓴 표지가 도착한다</li></ul></div>
+<div><h3>되돌리기</h3><p>다리 준비가 도중에 실패해도 랜카드를 원래 스위치로 되돌리는 정리 코드가 돈다.</p></div>
+</div>
+<p class="inv"><b>시험 무효를 가려내기.</b> 걸었다고 믿지 않고 ping으로 확인한다. 지연이 450ms에 못 미치거나 손실이 0이면 장애가 걸리지 않은 것이라 통과로 인정하지 않는다.</p><details><summary>핵심 코드 보기</summary><pre><code># 다리 머신(Linux)에서, 두 방향의 랜카드마다
+tc qdisc replace dev $dev root netem limit 100000 delay 250ms
+tc qdisc replace dev $dev root netem limit 100000 loss 10%
+tc qdisc del dev $dev root        # 해제</code></pre></details>
+</article>
+<article class="case" id="fallback">
+<div class="ids"><span><span class="id">IT-MST-RESYNC-FALLBACK</span> 월, 목</span></div>
+<h2>데이터 포트만 막아 복구를 세 번 실패시킨다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "IT-MST-RESYNC-FALLBACK", "base": "mir", "steps": [["ready", "환경 만들기", "관리 서버의 재시도 한도를 시험용으로 3회로 줄여 둔다.", {"M": "ok|재시도 한도 3회"}], ["fault", "주입", "대상 방화벽으로 데이터 포트만 막고, 원본의 복제 엔진을 강제 종료한다. 제어 연결은 살아 있다.", {"rt": "block|방화벽 차단", "SE": "dead|강제 종료"}], ["hold", "1~3회", "관리 서버가 복구를 시도하지만 데이터가 지나갈 길이 없어 매번 실패한다.", {"rt": "block|방화벽 차단", "SE": "warn|연결 실패", "M": "warn|실패 3회"}], ["heal", "전환", "한도를 채우면 같은 방법을 포기하고 처음부터 다시 맞추기로 바꾼다. 그 기록을 보는 즉시 차단을 푼다.", {"M": "new|재동기화 예약", "SE": "new|새로 시작"}], ["heal", "재동기화", "초기복제가 새로 돈다.", {"is": "new|다시 전송", "SB": "new|", "TB": "new|", "M": "new|재동기화"}], ["check", "이후", "그동안 계속된 배경 쓰기까지 포함해 폴더 전체를 비교한다.", {"TD": "ok|전체 일치"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>랜선을 뽑으면 제어까지 끊겨 관리 서버가 복구를 시도하지 못한다. 그래서 방화벽으로 데이터 포트 범위만 막는다. "명령은 통하는데 일은 안 되는" 상황을 만드는 것이 핵심이다.</p></div>
+<div><h3>왜 필요한가</h3><p>복구가 계속 실패할 때 무한히 되풀이하지 않고 다른 방법으로 바꾸는지 본다. 평소에는 거의 지나지 않는 경로라 일부러 만들어야 한다.</p></div>
+<div><h3>통과 기준</h3><ul><li>세 번 실패한 뒤 재동기화로 바꾼다</li><li>새 초기복제가 실제로 돈다</li><li>정상 복제로 돌아오고 폴더 전체가 같다</li></ul></div>
+<div><h3>되돌리기</h3><p>방화벽 규칙을 이름으로 지운다. 시나리오 끝에서도 한 번 더 지운다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code>New-NetFirewallRule -Name &#x27;test-data-block&#x27; -Direction Inbound `
+    -Protocol TCP -LocalPort $dataPorts -RemoteAddress $sourceIp -Action Block
+Get-Process $engine | Stop-Process -Force
+# ... 재동기화 예약 기록을 확인하면
+Remove-NetFirewallRule -Name &#x27;test-data-block&#x27;</code></pre></details>
+</article>
+<section><h2>확인 문제</h2><div class="qa"><p><b>랜선을 뽑는 방법으로는 왜 &quot;복구가 세 번 실패하는&quot; 상황을 만들 수 없나?</b></p><details><summary>답 보기</summary><p>제어 연결까지 끊겨 관리 서버가 복구를 시도조차 하지 못한다. 지시는 통하고 데이터만 막혀야 하므로 포트를 골라 막는다.</p></details></div><div class="qa"><p><b>속도 제한 시험이 100초도 안 되어 끝나면 왜 통과가 아닌가?</b></p><details><summary>답 보기</summary><p>24MB를 1Mbps로 보내면 적어도 201초가 걸린다. 그 절반보다 빨랐다면 제한이 걸리지 않은 것이고, 시험하려던 상황을 시험하지 못했다.</p></details></div></section>
+<div class="pager"><a href="../index.html">처음으로</a><a href="02-session.html">다음: 네트워크는 그대로 두고 연결 하나만 끊기</a></div>
+</main></div>
+<script src="../assets/rig.js"></script>
+</body>
+</html>

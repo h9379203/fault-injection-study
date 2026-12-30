@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5. 커널 필터를 흔들고 전원을 끊기 · 장애 주입 교안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<div class="shell">
+<nav class="side" aria-label="목차"><a class="home" href="../index.html">장애 주입 교안</a><ol><li><a href="../lessons/01-network.html">1. 네트워크</a></li><li><a href="../lessons/02-session.html">2. 연결 하나만</a></li><li><a href="../lessons/03-process.html">3. 프로세스</a></li><li><a href="../lessons/04-storage.html">4. 저장소와 시스템</a></li><li><a href="../lessons/05-power.html" aria-current=page>5. 필터와 전원</a><ol><li><a href="#unload">쓰기가 몰리는 중에 파일 필터를 내렸다 올린다</a></li><li><a href="#verifier">필터를 엄격하게 감시하며 온갖 방식으로 쓴다</a></li><li><a href="#nologdir">로그 폴더를 없앤 채 필터를 올린다</a></li><li><a href="#power">종료 절차 없이 서버 전원을 끊는다</a></li><li><a href="#reboot">원본 서버를 정상 절차로 재부팅한다</a></li><li><a href="#cutover">전환 작업이 절반쯤 됐을 때 대상 전원을 끊는다</a></li></ol></li><li><a href="../lessons/06-command.html">6. 복구 중 명령</a></li></ol></nav>
+<main>
+<h1>커널 필터를 흔들고 전원을 끊기</h1>
+<p class="lead">서버 한 대가 통째로 멈추는 장애다. 커널에서 도는 필터의 실수는 블루스크린이 되고, 전원이 끊기면 메모리에 있던 것이 모두 사라진다.</p>
+<p>이 단원의 스크립트는 8개다. 그림 아래의 단계를 눌러 가며 본다.</p>
+<ul class="key"><li style="--c:var(--ok)"><i></i>정상</li><li style="--c:var(--bad)"><i></i>장애</li><li style="--c:var(--warn)"><i></i>느림, 대기, 주의</li><li style="--c:var(--fix)"><i></i>복구 중</li></ul>
+<div class="quiz"><h3>먼저 예측해 보기</h3><p>원본 서버의 전원을 끊었다 켰다. 마지막에 쓴 파일이 원본에도 대상에도 없다. 결과는?</p><div class="opts"><button data-ok>통과할 수 있다</button><button>무조건 실패다</button></div><p class="ans" hidden aria-live="polite">통과할 수 있다. 원본이 디스크에 내려 쓰기 전에 꺼졌다면 그 파일은 원본에서도 사라진다. 복제의 책임은 되살아난 원본과 대상이 같은 것이다.</p></div>
+<article class="case" id="unload">
+<div class="ids"><span><span class="id">L2-P-FLT-UNLOAD</span> 수, 일</span></div>
+<h2>쓰기가 몰리는 중에 파일 필터를 내렸다 올린다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "L2-P-FLT-UNLOAD", "base": "mir", "steps": [["ready", "환경 만들기", "Driver Verifier로 필터의 메모리를 특별히 감시하게 하고 재부팅한다. 이어 볼륨마다 두 개씩 파일을 만들고 지우는 부하를 건다.", {"SF": "ok|메모리 감시 중", "SD": "warn|생성, 쓰기, 삭제"}], ["fault", "내림", "필터를 내린다. 막 지나가던 요청이 필터 안에 있을 수 있다.", {"SF": "gone|없음", "SD": "warn|쓰기 계속"}], ["fault", "0.1초 뒤", "다시 올린다. 0.1초 사이의 쓰기는 필터가 보지 못했다.", {"SF": "new|다시 올림", "SJ": "warn|다시 붙어야 함"}], ["hold", "5초 간격 10회", "내리고 올리기를 열 번 되풀이한다. 한 번이라도 시스템이 멈추면 실패다.", {"SF": "warn|10회 반복", "SD": "warn|쓰기 계속"}], ["heal", "다시 연결", "저널 수집기와 엔진이 스스로 다시 붙어야 한다. 관리 서버의 복구에 기대면 실패다.", {"SF": "ok|동작 중", "SJ": "new|다시 붙음", "SE": "new|다시 붙음"}], ["check", "비교", "쓰기를 멈추고 복제를 정상 중지한 뒤, 원본과 대상의 파일을 하나씩 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>Windows 기본 명령 <code>fltmc</code>를 쓴다. Driver Verifier의 특수 풀은 해제된 메모리를 건드리는 즉시 시스템을 멈추게 한다. 드물게 나는 결함을 확실하게 드러내는 확대경이다.</p></div>
+<div><h3>왜 필요한가</h3><p>필터는 커널에서 돈다. 여기서 실수하면 프로그램 하나가 아니라 서버 전체가 블루스크린으로 멈춘다. 업데이트 때 필터를 갈아 끼우는 순간이 바로 이 상황이다.</p></div>
+<div><h3>통과 기준</h3><ul><li>열 번 모두 내리고 올라가며 블루스크린이 없다</li><li>복구 없이 정상 복제가 유지되고 새 표지가 3분 안에 온다</li><li>필터가 없던 순간의 변경까지 같다</li></ul></div>
+<div><h3>되돌리기</h3><p>마지막에 필터가 올라와 있는지 확인하고, Driver Verifier 설정을 끈다.</p></div>
+</div>
+<p class="inv"><b>시험 무효를 가려내기.</b> 재부팅 뒤에도 감시가 켜지지 않았다면 건너뜀이다.</p><details><summary>핵심 코드 보기</summary><pre><code>verifier.exe /flags 0x1 /driver $driver     # 특수 풀, 재부팅 뒤 적용
+
+fltmc unload $filter
+Start-Sleep -Milliseconds 100
+fltmc load $filter                          # 5초 간격으로 10회</code></pre></details>
+</article>
+<article class="case" id="verifier">
+<div class="ids"><span><span class="id">L2-S-FLT-VERIFIER</span> 화, 금</span></div>
+<h2>필터를 엄격하게 감시하며 온갖 방식으로 쓴다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "L2-S-FLT-VERIFIER", "base": "mir", "steps": [["ready", "환경 만들기", "Driver Verifier 표준 검사를 켜고 재부팅한다. 필터의 작은 규칙 위반도 즉시 블루스크린이 된다.", {"SF": "ok|표준 검사 중"}], ["fault", "180초", "일반, 즉시 기록, 캐시 없음, 메모리 매핑, 비동기 등 여섯 가지 방식으로 세 볼륨에 쓴다.", {"SF": "warn|여섯 가지 쓰기", "SD": "warn|부하"}], ["check", "부하 뒤", "서버가 살아 있고 새 표지가 세 볼륨에 반영되는지 본다.", {"SF": "ok|위반 없음", "TD": "ok|표지 도착"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>외부에서 장애를 넣는 대신 숨어 있는 결함이 스스로 터지게 만든다. 쓰기 방식마다 커널 안에서 지나는 길과 실행 조건이 달라 여섯 가지를 섞는다. 볼륨 맨 위에 4KB를 쓰고 바로 지우는 방식도 들어 있다.</p></div>
+<div><h3>왜 필요한가</h3><p>커널에서는 "지금 기다려도 되는가"가 상황마다 다르다. 기다리면 안 될 때 기다리는 결함은 평소에 수천 번에 한 번 나타나므로 도구 없이는 잡기 어렵다.</p></div>
+<div><h3>통과 기준</h3><ul><li>블루스크린이 없다</li><li>부하 뒤 세 볼륨에 표지가 반영된다</li></ul></div>
+<div><h3>되돌리기</h3><p>다음 시나리오가 가상 머신을 기준 상태로 되돌리면 감시 설정도 사라진다.</p></div>
+</div>
+<p class="inv"><b>시험 무효를 가려내기.</b> 검사 대상 목록에 필터가 없으면 시험이 무효다.</p><details><summary>핵심 코드 보기</summary><pre><code>verifier.exe /standard /driver $driver
+shutdown /r /t 5
+verifier.exe /query        # 재부팅 뒤 검사 대상인지 확인</code></pre></details>
+</article>
+<article class="case" id="nologdir">
+<div class="ids"><span><span class="id">L2-S-FLT-NOLOGDIR</span> 매일</span></div>
+<h2>로그 폴더를 없앤 채 필터를 올린다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "L2-S-FLT-NOLOGDIR", "base": "mir", "steps": [["ready", "환경 만들기", "원본 서버를 기준 상태로 되돌린다. 복제는 아직 없다.", {"rt": "idle", "SE": "idle", "TE": "idle", "SJ": "idle"}], ["fault", "배치", "로그 폴더를 만들지 않고 프로그램을 설치한다.", {"rt": "idle", "SE": "idle", "TE": "idle", "SJ": "idle", "S": "bad|로그 폴더 없음", "SF": "warn|아직 안 올라옴"}], ["check", "적재", "필터를 올린다. 폴더가 없어도 올라와야 한다.", {"rt": "idle", "SE": "idle", "TE": "idle", "SJ": "idle", "SF": "ok|올라옴"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>망가뜨린다기보다 있어야 할 것을 빼 둔다. 1분이면 끝나서 매일 돈다.</p></div>
+<div><h3>왜 필요한가</h3><p>운영자가 디스크를 정리하며 로그 폴더를 지우는 일은 흔하다. 로그를 못 쓴다고 본체까지 멈추면 다음 재부팅 뒤에 복제가 시작되지 않는다.</p></div>
+<div><h3>통과 기준</h3><ul><li>필터 목록에 나타난다</li></ul></div>
+<div><h3>되돌리기</h3><p>다음 시나리오가 기준 상태에서 다시 시작한다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code># 설치 단계에서 로그 폴더 만들기만 건너뛴다
+fltmc load $filter
+fltmc filters              # 목록에 있으면 통과</code></pre></details>
+</article>
+<article class="case" id="power">
+<div class="ids"><span><span class="id">L3-D-SRC-POWER</span> 월, 목</span><span><span class="id">L3-D-TGT-POWER</span> 화, 금</span><span><span class="id">L3-D-BOTH-POWER</span> 수, 일</span></div>
+<h2>종료 절차 없이 서버 전원을 끊는다</h2>
+<div class="vars" role="group" aria-label="스크립트 고르기"><button aria-pressed="true"><span class="mono">L3-D-SRC-POWER</span><br>원본</button><button aria-pressed="false"><span class="mono">L3-D-TGT-POWER</span><br>대상</button><button aria-pressed="false"><span class="mono">L3-D-BOTH-POWER</span><br>둘 다</button></div><div class="play"></div>
+<script type="application/json">[{"id": "L3-D-SRC-POWER", "base": "mir", "steps": [["ready", "60초", "초당 50건의 파일 작업을 걸어 둔다. 끊는 순간에도 데이터가 오가게 하려는 것이다.", {"SD": "ok|초당 50건"}], ["fault", "차단", "원본을 종료 절차 없이 끈다. 메모리에 있던 것은 사라진다.", {"S": "off|전원 꺼짐", "rt": "cut|끊김", "cS": "cut|끊김"}], ["hold", "15초", "꺼진 채로 둔다.", {"S": "off|전원 꺼짐", "rt": "cut|끊김", "cS": "cut|끊김"}], ["heal", "부팅", "전원을 켜고 서비스가 뜨기를 기다린다. 부팅 뒤 7분 안에 떠야 한다.", {"S": "new|부팅 중", "rt": "cut|끊김", "cS": "cut|끊김"}], ["heal", "지시", "관리 서버가 중지, 준비, 시작을 지시한다. 원본에는 배경 쓰기를 다시 건다.", {"SE": "new|새로 시작", "TE": "new|새로 시작", "rt": "new|새 연결", "M": "new|복구 지시"}], ["check", "비교", "쓰기를 멈추고 두 볼륨의 폴더 전체를 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}, {"id": "L3-D-TGT-POWER", "base": "mir", "steps": [["ready", "60초", "초당 50건의 파일 작업을 걸어 둔다. 끊는 순간에도 데이터가 오가게 하려는 것이다.", {"SD": "ok|초당 50건"}], ["fault", "차단", "대상을 종료 절차 없이 끈다. 메모리에 있던 것은 사라진다. 직전에 쓴 표지가 전송 중이다.", {"T": "off|전원 꺼짐", "rt": "cut|끊김", "cT": "cut|끊김"}], ["hold", "15초", "꺼진 채로 둔다.", {"T": "off|전원 꺼짐", "rt": "cut|끊김", "cT": "cut|끊김"}], ["heal", "부팅", "전원을 켜고 서비스가 뜨기를 기다린다. 부팅 뒤 7분 안에 떠야 한다.", {"T": "new|부팅 중", "rt": "cut|끊김", "cT": "cut|끊김"}], ["heal", "지시", "관리 서버가 중지, 준비, 시작을 지시한다. 원본의 쓰기는 그동안에도 계속됐다.", {"SE": "new|새로 시작", "TE": "new|새로 시작", "rt": "new|새 연결", "M": "new|복구 지시"}], ["check", "비교", "쓰기를 멈추고 두 볼륨의 폴더 전체를 비교한다. 전송 중이던 표지도 있어야 한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}, {"id": "L3-D-BOTH-POWER", "base": "mir", "steps": [["ready", "60초", "초당 50건의 파일 작업을 걸어 둔다. 끊는 순간에도 데이터가 오가게 하려는 것이다.", {"SD": "ok|초당 50건"}], ["fault", "차단", "원본과 대상을 동시에 종료 절차 없이 끈다. 메모리에 있던 것은 사라진다.", {"S": "off|전원 꺼짐", "T": "off|전원 꺼짐", "rt": "cut|끊김", "cS": "cut|끊김", "cT": "cut|끊김"}], ["hold", "15초", "꺼진 채로 둔다.", {"S": "off|전원 꺼짐", "T": "off|전원 꺼짐", "rt": "cut|끊김", "cS": "cut|끊김", "cT": "cut|끊김"}], ["heal", "부팅", "전원을 켜고 서비스가 뜨기를 기다린다. 부팅 뒤 7분 안에 떠야 한다.", {"S": "new|부팅 중", "T": "new|부팅 중", "rt": "cut|끊김", "cS": "cut|끊김", "cT": "cut|끊김"}], ["heal", "지시", "관리 서버가 중지, 준비, 시작을 지시한다. 원본에는 배경 쓰기를 다시 건다.", {"SE": "new|새로 시작", "TE": "new|새로 시작", "rt": "new|새 연결", "M": "new|복구 지시"}], ["check", "비교", "쓰기를 멈추고 두 볼륨의 폴더 전체를 비교한다.", {"SD": "ok|기준", "TD": "ok|같아야 통과"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>Hyper-V의 <code>-TurnOff</code>는 가상 머신의 전원 코드를 뽑는 것과 같다. 운영체제에 알리지 않으므로 캐시를 디스크에 내려 쓸 틈이 없다.</p></div>
+<div><h3>왜 필요한가</h3><p>원본이 꺼지면 원본의 마지막 쓰기도 함께 사라질 수 있다. 그래서 "마지막에 쓴 표지가 있는가"를 묻지 않고, 되살아난 원본과 대상이 같은지를 묻는다. 대상만 꺼졌을 때는 원본이 멀쩡하므로 표지까지 있어야 한다.</p></div>
+<div><h3>통과 기준</h3><ul><li>부팅 뒤 서비스가 자동으로 뜬다</li><li>관리 서버의 복구로 정상 복제가 된다</li><li>두 볼륨의 폴더 전체가 같다</li></ul></div>
+<div><h3>되돌리기</h3><p>15초 뒤 전원을 켠다.</p></div>
+</div>
+<p class="inv"><b>시험 무효를 가려내기.</b> 비교할 대상 볼륨을 찾지 못하면 비교를 생략하지 않고 실패로 적는다.</p><details><summary>핵심 코드 보기</summary><pre><code>Stop-VM  -Name $names -TurnOff -Force     # 여러 대를 한 번에
+Start-Sleep -Seconds 15
+Start-VM -Name $names</code></pre></details>
+</article>
+<article class="case" id="reboot">
+<div class="ids"><span><span class="id">IT-MST-REBOOT</span> 월, 목</span></div>
+<h2>원본 서버를 정상 절차로 재부팅한다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "IT-MST-REBOOT", "base": "mir", "steps": [["ready", "시작 전", "복제가 정상으로 돌고 있다. 원본에는 시험용 쓰기가 계속 들어온다.", {}], ["fault", "재부팅", "운영체제에 재부팅을 지시한다. 전원 차단과 달리 정리할 시간을 준다.", {"S": "off|재부팅 중", "rt": "cut|끊김", "cS": "cut|끊김"}], ["hold", "부팅 뒤 7분 안", "에이전트 서비스가 자동으로 시작된다.", {"S": "new|부팅 완료", "SA": "new|자동 시작", "SE": "idle", "SJ": "idle", "rt": "cut|끊김", "cS": "cut|접속 전"}], ["heal", "20분 안", "실제 관리 서버가 다시 접속해 묶음이 없는 것을 보고 스스로 복구한다. 필터도 올라와야 한다.", {"SA": "new|재접속", "cS": "new|재접속", "SF": "new|올라옴", "SJ": "new|새로 시작", "SE": "new|새로 시작", "rt": "new|새 연결", "M": "new|스스로 복구"}], ["check", "이후", "새 쓰기가 반영되는지 본다.", {"TD": "ok|표지 도착"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>게스트 안에서 <code>shutdown</code>을 부른다. 시험 코드는 재부팅만 시키고 복구에는 손대지 않는다.</p></div>
+<div><h3>왜 필요한가</h3><p>보안 업데이트 때문에 가장 자주 일어나는 일이다. 밤중에 재부팅된 서버의 복제가 아침까지 멈춰 있으면 안 된다.</p></div>
+<div><h3>통과 기준</h3><ul><li>서비스와 필터가 자동으로 올라온다</li><li>20분 안에 관리 서버 혼자 힘으로 정상 복제가 된다</li><li>새 쓰기가 반영된다</li></ul></div>
+<div><h3>되돌리기</h3><p>따로 없다. 부팅이 끝나면 원래 상태다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code>Start-Process shutdown.exe -ArgumentList &#x27;/r /t 5 /f&#x27;</code></pre></details>
+</article>
+<article class="case" id="cutover">
+<div class="ids"><span><span class="id">L3-D-CUTOVER-FAIL</span> 화, 금</span></div>
+<h2>전환 작업이 절반쯤 됐을 때 대상 전원을 끊는다</h2>
+<div class="play"></div>
+<script type="application/json">[{"id": "L3-D-CUTOVER-FAIL", "base": "mir", "steps": [["ready", "전환 시작", "복제를 마치고, 대상 디스크를 새 서버에 넘겨주는 전환을 요청한다. 디스크를 하나씩 오프라인으로 바꾸는 작업이다.", {"rt": "idle", "SE": "idle", "TE": "idle", "TA": "ok|전환 처리 중"}], ["fault", "첫 디스크 직후", "첫 디스크가 오프라인이 됐다는 기록이 나오는 순간 전원을 끊는다. 일이 절반만 된 상태다.", {"rt": "idle", "SE": "idle", "T": "off|전원 꺼짐", "cT": "cut|응답 없음", "M": "warn|결과를 모름"}], ["hold", "응답 확인", "끊긴 요청에 성공 응답이 있으면 안 된다. 성공으로 알면 디스크를 떼어 버린다.", {"rt": "idle", "SE": "idle", "T": "off|전원 꺼짐", "cT": "cut|응답 없음", "M": "warn|성공 아님"}], ["heal", "재기동 뒤 재요청", "같은 전환을 다시 요청한다. 대답이 디스크의 실제 상태와 맞아야 한다.", {"rt": "idle", "SE": "idle", "TE": "idle", "TA": "new|다시 응답", "cT": "new|재접속", "M": "new|재요청"}], ["check", "데이터", "디스크를 다시 붙여, 전환 전에 쓴 표지의 해시가 그대로인지 본다.", {"rt": "idle", "SE": "idle", "TE": "idle", "TD": "ok|표지 보존"}]]}]</script>
+<div class="facts">
+<div><h3>어떻게 만드나</h3><p>언제 끊느냐가 전부인 시험이다. 시간을 재지 않고 로그를 20ms마다 읽다가, 정해 둔 줄이 나오면 바로 끊는다. 그래서 서버가 빠르든 느리든 같은 지점에서 끊긴다.</p></div>
+<div><h3>왜 필요한가</h3><p>전환은 되돌리기 어려운 마지막 단계다. 실패하더라도 "됐다"고 거짓말하지 않으면 다시 할 수 있다.</p></div>
+<div><h3>통과 기준</h3><ul><li>전환 처리 중에 끊겼다는 기록이 있다</li><li>끊긴 요청에 성공 응답이 없다</li><li>재요청의 답과 디스크 상태가 맞는다</li><li>표지 해시가 그대로다</li></ul></div>
+<div><h3>되돌리기</h3><p>전원을 켜고, 오프라인이 된 디스크를 다시 붙인다.</p></div>
+</div>
+<details><summary>핵심 코드 보기</summary><pre><code>while ((Get-Date) -lt $deadline) {
+    # 로그에 새로 붙은 줄만 읽는다
+    if ($line -match $trigger) { break }
+    Start-Sleep -Milliseconds 20
+}
+Stop-VM -Name $target -TurnOff -Force</code></pre></details>
+</article>
+<section><h2>확인 문제</h2><div class="qa"><p><b>전환 중 차단 시험은 왜 &quot;3초 뒤&quot;처럼 시간으로 정하지 않나?</b></p><details><summary>답 보기</summary><p>서버 속도에 따라 3초 뒤의 진행 정도가 다르다. 로그에 특정 줄이 나온 순간을 쓰면 늘 같은 지점에서 끊을 수 있다.</p></details></div><div class="qa"><p><b>Driver Verifier는 무엇을 망가뜨리나?</b></p><details><summary>답 보기</summary><p>아무것도 망가뜨리지 않는다. 드물게만 드러나는 규칙 위반을 일어나는 즉시 멈춤으로 바꿔 보여 준다.</p></details></div></section>
+<div class="pager"><a href="04-storage.html">이전: 디스크를 채우고, 망가뜨리고, 뽑기</a><a href="06-command.html">다음: 복구가 도는 중에 사람이 끼어들기</a></div>
+</main></div>
+<script src="../assets/rig.js"></script>
+</body>
+</html>
